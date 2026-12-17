@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AR Quiz: ปฏิกิริยาเคมีและวัสดุในชีวิตประจำวัน</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Kanit & Prompt for modern Thai readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Tone.js for procedural sound effects (no external audio URLs) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+  <style>
+    * {
+      font-family: 'Kanit', sans-serif;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020617;
+      color: #f8fafc;
+    }
+
+    /* Animated Sci-Fi Fallback Background (when camera is off) */
+    .ar-fallback-bg {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(14, 165, 233, 0.25), transparent 45%),
+        radial-gradient(circle at 80% 75%, rgba(168, 85, 247, 0.22), transparent 45%),
+        linear-gradient(135deg, #020617 0%, #0f172a 50%, #09152b 100%);
+    }
+
+    /* Subtle AR Grid Overlay */
+    .ar-grid {
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at center, black 45%, transparent 95%);
+    }
+
+    /* Scanning laser line */
+    @keyframes scanline {
+      0% { transform: translateY(-100%); opacity: 0; }
+      15% { opacity: 0.7; }
+      85% { opacity: 0.7; }
+      100% { transform: translateY(100vh); opacity: 0; }
+    }
+    .scan-beam {
+      animation: scanline 6s linear infinite;
+    }
+
+    /* Glassmorphism AR Panel */
+    .ar-panel {
+      background: rgba(15, 23, 42, 0.68);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* AR Corner Brackets */
+    .ar-corners {
+      position: relative;
+    }
+    .ar-corners::before, .ar-corners::after {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-color: #38bdf8;
+      border-style: solid;
+      pointer-events: none;
+    }
+    .ar-corners::before {
+      top: -1px; left: -1px;
+      border-width: 3px 0 0 3px;
+      border-top-left-radius: 14px;
+    }
+    .ar-corners::after {
+      bottom: -1px; right: -1px;
+      border-width: 0 3px 3px 0;
+      border-bottom-right-radius: 14px;
+    }
+
+    /* Floating Bonus Popup */
+    @keyframes floatUp {
+      0% { transform: translate(-50%, 10px) scale(0.8); opacity: 0; }
+      20% { transform: translate(-50%, -12px) scale(1.1); opacity: 1; }
+      100% { transform: translate(-50%, -65px) scale(0.95); opacity: 0; }
+    }
+    .bonus-float {
+      animation: floatUp 1.1s ease-out forwards;
+    }
+
+    /* Custom Scrollbar for inner content */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.3);
+      border-radius: 10px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.45);
+      border-radius: 10px;
+    }
+
+    /* Choice Button Hover & Active */
+    .choice-btn {
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .choice-btn:active {
+      transform: scale(0.985);
+    }
+
+    /* Particle Canvas */
+    #fxCanvas {
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden ar-fallback-bg select-none">
+
+  <!-- AR Live Camera Feed -->
+  <video id="cameraFeed" autoplay playsinline muted class="fixed inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-700 z-0"></video>
+
+  <!-- AR HUD Ambient Grid & Scanning Beam -->
+  <div class="fixed inset-0 ar-grid pointer-events-none z-0"></div>
+  <div class="fixed inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent scan-beam pointer-events-none z-0"></div>
+
+  <!-- Background Floating Molecule FX Canvas -->
+  <canvas id="fxCanvas" class="fixed inset-0 w-full h-full z-0"></canvas>
+
+  <!-- Dark Vignette for Readability over Camera -->
+  <div class="fixed inset-0 bg-gradient-to-b from-slate-950/60 via-slate-950/25 to-slate-950/75 pointer-events-none z-0"></div>
+
+  <!-- Main App Container -->
+  <div class="relative z-10 w-full h-full flex flex-col justify-between p-3 sm:p-5 overflow-hidden">
+
+    <!-- Top AR HUD Bar -->
+    <header class="w-full max-w-4xl mx-auto flex items-center justify-between gap-2 pb-2">
+      <!-- Brand / Mode Status -->
+      <div class="flex items-center gap-2.5 ar-panel px-3 py-2 rounded-2xl">
+        <div id="arStatusDot" class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee] animate-pulse"></div>
+        <div class="leading-tight">
+          <div class="text-xs font-semibold tracking-wider text-cyan-300 uppercase">AR Chem Lab</div>
+          <div id="arModeLabel" class="text-[11px] text-slate-300">โหมดจำลอง 3D HUD</div>
+        </div>
+      </div>
+
+      <!-- Right Controls: Camera Toggle & Sound Toggle -->
+      <div class="flex items-center gap-2">
+        <button id="toggleCameraBtn" type="button" class="ar-panel hover:bg-cyan-500/20 text-cyan-200 px-3 py-2 rounded-2xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <span class="hidden sm:inline" id="camBtnText">เปิดกล้อง AR</span>
+        </button>
+
+        <button id="toggleSoundBtn" type="button" class="ar-panel hover:bg-cyan-500/20 text-cyan-200 p-2 rounded-2xl transition cursor-pointer" title="เปิด/ปิดเสียง">
+          <svg id="soundOnIcon" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <svg id="soundOffIcon" class="w-4 h-4 sm:w-5 sm:h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Floating Score / Bonus Notification Layer -->
+    <div id="bonusPopupLayer" class="fixed inset-x-0 top-1/3 flex justify-center pointer-events-none z-30"></div>
+
+    <!-- Center Dynamic View Area -->
+    <main class="flex-1 w-full max-w-4xl mx-auto flex items-center justify-center overflow-y-auto custom-scroll py-2">
+
+      <!-- 1. START SCREEN -->
+      <section id="startScreen" class="w-full max-w-xl ar-panel ar-corners rounded-3xl p-6 sm:p-8 text-center flex flex-col items-center gap-5">
+        <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-cyan-400/25 to-purple-500/25 border border-cyan-400/40 flex items-center justify-center shadow-[0_0_30px_rgba(34,211,238,0.25)]">
+          <!-- Inline SVG Atom/Flask Icon -->
+          <svg class="w-11 h-11 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3h6m-5 0v5.172a2 2 0 01-.586 1.414L4.7 14.3A4 4 0 007.528 21h8.944a4 4 0 002.828-6.7l-4.714-4.714A2 2 0 0114 8.172V3" />
+            <circle cx="10" cy="15.5" r="1" fill="currentColor" />
+            <circle cx="14" cy="17" r="1.2" fill="currentColor" />
+            <circle cx="12.5" cy="13.5" r="0.8" fill="currentColor" />
+          </svg>
+        </div>
+
+        <div class="space-y-2">
+          <span class="inline-block px-3 py-1 rounded-full text-xs font-medium bg-cyan-500/20 text-cyan-200 border border-cyan-400/30">
+            ข้อสอบ AR แบบเลือกตอบ 4 ตัวเลือก
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-bold text-white leading-snug">
+            ปฏิกิริยาเคมีและวัสดุ<br class="sm:hidden" />ในชีวิตประจำวัน
+          </h1>
+          <p class="text-sm sm:text-base text-slate-300 max-w-md mx-auto">
+            จำนวน 40 ข้อ ไม่จับเวลา สลับข้อและตัวเลือกทุกครั้งที่เข้าสอบ พร้อมระบบคะแนนโบนัสเมื่อตอบถูกต่อเนื่อง!
+          </p>
+        </div>
+
+        <!-- Feature Badges -->
+        <div class="grid grid-cols-3 gap-2.5 w-full text-xs">
+          <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-3">
+            <div class="text-cyan-300 font-bold text-base">40 ข้อ</div>
+            <div class="text-slate-400 mt-0.5">สุ่มข้อสอบใหม่</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-3">
+            <div class="text-purple-300 font-bold text-base">∞ เวลา</div>
+            <div class="text-slate-400 mt-0.5">ไม่จับเวลา</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/60 border border-slate-700/60 p-3">
+            <div class="text-amber-300 font-bold text-base">+โบนัส</div>
+            <div class="text-slate-400 mt-0.5">Combo Streak</div>
+          </div>
+        </div>
+
+        <!-- Player Name Input (Optional) -->
+        <div class="w-full max-w-xs">
+          <input id="playerNameInput" type="text" maxlength="30" placeholder="ใส่ชื่อผู้เข้าสอบ (ไม่บังคับ)"
+            class="w-full text-center px-4 py-2.5 rounded-2xl bg-slate-900/70 border border-cyan-500/30 text-white placeholder-slate-400 text-sm focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20" />
+        </div>
+
+        <button id="startQuizBtn" type="button"
+          class="w-full max-w-xs py-3.5 px-6 rounded-2xl font-bold text-base sm:text-lg text-slate-950 bg-gradient-to-r from-cyan-400 via-sky-300 to-teal-300 hover:brightness-110 shadow-[0_0_25px_rgba(34,211,238,0.45)] transition transform active:scale-95 cursor-pointer">
+          🚀 เริ่มทำข้อสอบ AR
+        </button>
+      </section>
+
+      <!-- 2. QUIZ SCREEN -->
+      <section id="quizScreen" class="hidden w-full max-w-3xl flex flex-col gap-3">
+        <!-- Stats Bar -->
+        <div class="grid grid-cols-3 gap-2 sm:gap-3">
+          <div class="ar-panel rounded-2xl px-3 py-2 flex flex-col items-center justify-center">
+            <span class="text-[11px] text-slate-400">ข้อที่</span>
+            <span id="progressText" class="text-sm sm:text-base font-bold text-cyan-300">1 / 40</span>
+          </div>
+          <div class="ar-panel rounded-2xl px-3 py-2 flex flex-col items-center justify-center">
+            <span class="text-[11px] text-slate-400">คะแนนรวม</span>
+            <span id="scoreText" class="text-sm sm:text-base font-bold text-emerald-300">0</span>
+          </div>
+          <div class="ar-panel rounded-2xl px-3 py-2 flex flex-col items-center justify-center">
+            <span class="text-[11px] text-slate-400">โบนัสต่อเนื่อง</span>
+            <span id="streakText" class="text-sm sm:text-base font-bold text-amber-300">🔥 x0</span>
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div class="w-full h-2 rounded-full bg-slate-900/70 border border-slate-700/60 overflow-hidden">
+          <div id="progressBar" class="h-full bg-gradient-to-r from-cyan-400 via-sky-400 to-purple-400 transition-all duration-300" style="width: 2.5%;"></div>
+        </div>
+
+        <!-- Question Card -->
+        <div class="ar-panel ar-corners rounded-3xl p-5 sm:p-7 flex flex-col gap-5">
+          <div class="flex items-start justify-between gap-3">
+            <span id="categoryBadge" class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-sky-500/20 text-sky-200 border border-sky-400/30">
+              พอลิเมอร์และวัสดุ
+            </span>
+            <span id="bonusBadge" class="hidden inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/40 animate-pulse">
+              ⚡ โบนัส +5 คะแนน!
+            </span>
+          </div>
+
+          <h2 id="questionText" class="text-lg sm:text-2xl font-semibold text-white leading-relaxed">
+            กำลังโหลดคำถาม...
+          </h2>
+
+          <!-- Choices Grid -->
+          <div id="choicesContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <!-- Buttons injected dynamically -->
+          </div>
+
+          <!-- Feedback & Next Bar -->
+          <div id="feedbackArea" class="hidden pt-3 border-t border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div id="feedbackText" class="text-sm sm:text-base font-medium text-center sm:text-left"></div>
+            <button id="nextBtn" type="button"
+              class="w-full sm:w-auto px-6 py-2.5 rounded-2xl font-semibold text-slate-950 bg-gradient-to-r from-cyan-400 to-sky-300 hover:brightness-110 transition cursor-pointer shrink-0">
+              ข้อถัดไป →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. SUMMARY SCREEN -->
+      <section id="summaryScreen" class="hidden w-full max-w-2xl ar-panel ar-corners rounded-3xl p-6 sm:p-8 flex flex-col items-center gap-5">
+        <div class="text-center space-y-1">
+          <div class="text-4xl mb-1" id="resultEmoji">🏆</div>
+          <h2 class="text-2xl sm:text-3xl font-bold text-white">สรุปผลคะแนนการสอบ</h2>
+          <p id="summaryPlayerName" class="text-sm text-cyan-300 font-medium"></p>
+        </div>
+
+        <!-- Score Ring / Main Stats -->
+        <div class="w-full grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="rounded-2xl bg-slate-900/65 border border-emerald-500/30 p-3.5">
+            <div class="text-xs text-slate-400">ตอบถูก</div>
+            <div id="sumCorrect" class="text-2xl font-bold text-emerald-300 mt-0.5">0/40</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/65 border border-cyan-500/30 p-3.5">
+            <div class="text-xs text-slate-400">คะแนนพื้นฐาน</div>
+            <div id="sumBaseScore" class="text-2xl font-bold text-cyan-300 mt-0.5">0</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/65 border border-amber-500/30 p-3.5">
+            <div class="text-xs text-slate-400">คะแนนโบนัส</div>
+            <div id="sumBonusScore" class="text-2xl font-bold text-amber-300 mt-0.5">+0</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900/65 border border-purple-500/30 p-3.5">
+            <div class="text-xs text-slate-400">คะแนนสุทธิ</div>
+            <div id="sumTotalScore" class="text-2xl font-bold text-purple-300 mt-0.5">0</div>
+          </div>
+        </div>
+
+        <!-- Extra Details -->
+        <div class="w-full rounded-2xl bg-slate-900/50 border border-slate-700/60 p-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm">
+          <div>
+            <span class="text-slate-400">ความแม่นยำ:</span>
+            <span id="sumPercent" class="font-bold text-white ml-1">0%</span>
+          </div>
+          <div>
+            <span class="text-slate-400">ตอบถูกต่อเนื่องสูงสุด:</span>
+            <span id="sumMaxStreak" class="font-bold text-amber-300 ml-1">0 ข้อ</span>
+          </div>
+          <div>
+            <span class="text-slate-400">ระดับผลงาน:</span>
+            <span id="sumGrade" class="font-bold text-cyan-300 ml-1">-</span>
+          </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="w-full flex flex-col sm:flex-row gap-3 justify-center">
+          <button id="toggleReviewBtn" type="button"
+            class="flex-1 py-3 px-5 rounded-2xl font-semibold text-cyan-200 bg-slate-800/80 border border-cyan-500/30 hover:bg-cyan-500/20 transition cursor-pointer">
+            📋 ดูเฉลยทบทวน
+          </button>
+          <button id="restartBtn" type="button"
+            class="flex-1 py-3 px-5 rounded-2xl font-bold text-slate-950 bg-gradient-to-r from-cyan-400 via-sky-300 to-teal-300 hover:brightness-110 transition cursor-pointer">
+            🔄 สอบใหม่ (สลับข้อและตัวเลือก)
+          </button>
+        </div>
+
+        <!-- Review List (Hidden by default) -->
+        <div id="reviewContainer" class="hidden w-full max-h-64 overflow-y-auto custom-scroll space-y-2.5 pt-2 border-t border-slate-700/60">
+          <!-- Review items injected dynamically -->
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Footer -->
+    <footer class="w-full max-w-4xl mx-auto text-center text-[11px] text-slate-400/80 pt-1">
+      ระบบสลับข้อสอบและตัวเลือกอัตโนมัติ (40 ข้อ) • เนื้อหา: กลางภาค 2-69
+    </footer>
+  </div>
+
+  <!-- Custom Non-blocking Toast / Message Box (No alert()) -->
+  <div id="toastBox" class="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-900/95 border border-cyan-400/50 text-cyan-100 text-xs sm:text-sm shadow-2xl"></div>
+
+  <script>
+    /*************************************************************************
+     * 1. คลังข้อสอบ 40 ข้อ จากเอกสารที่แนบ (กลางภาค 2- 69.docx)
+     *    แต่ละข้อจะถูกสลับลำดับและสลับตัวเลือกใหม่ทุกครั้งที่เริ่มสอบ
+     *************************************************************************/
+    const QUESTION_BANK = [
+      // --- วัสดุและพอลิเมอร์ (1-20) ---
+      {
+        category: "พอลิเมอร์และเส้นใย",
+        q: "ข้อใดกล่าวถึงเส้นใยเซลลูโลสแอซีเตตได้ถูกต้อง",
+        options: ["เส้นใยไฟเบอร์", "เส้นใยธรรมชาติ", "เส้นใยสังเคราะห์", "เส้นใยกึ่งสังเคราะห์"],
+        answerIndex: 3
+      },
+      {
+        category: "ยางและพอลิเมอร์",
+        q: "ข้อใดกล่าวถึงกระบวนการวัลคาไนเซชันได้ถูกต้อง",
+        options: ["การเติมกำมะถัน", "การเติมเบสบางชนิด", "การเติมกรดบางชนิด", "การเติมแอมโมเนียเข้มข้น"],
+        answerIndex: 0
+      },
+      {
+        category: "พอลิเมอร์และเส้นใย",
+        q: "สารจากธรรมชาติในข้อใดจัดเป็นพอลิเมอร์ร่วม",
+        options: ["โปรตีน", "เซลลูโลส", "ไกลโคเจน", "ยางธรรมชาติ"],
+        answerIndex: 0
+      },
+      {
+        category: "ยางและพอลิเมอร์",
+        q: "มอนอเมอร์ที่เป็นองค์ประกอบของยางธรรมชาติคือมอนอเมอร์ใด",
+        options: ["โพรพีน", "โพรเพน", "ไอโซพรีน", "ไอโซโพรพีน"],
+        answerIndex: 2
+      },
+      {
+        category: "โครงสร้างพอลิเมอร์",
+        q: "พอลิเมอร์ที่มีโครงสร้างแบบใดเมื่อได้รับความร้อนจะไม่หลอมและไม่สามารถเปลี่ยนรูปร่างได้",
+        options: ["โครงสร้างแบบกิ่ง", "โครงสร้างแบบเส้น", "โครงสร้างแบบร่างแห", "โครงสร้างแบบกิ่งและแบบเส้น"],
+        answerIndex: 2
+      },
+      {
+        category: "โครงสร้างพอลิเมอร์",
+        q: "พอลิเมอร์ของเทอร์มอพลาสติกมีโครงสร้างแบบใด",
+        options: ["โครงสร้างแบบกิ่ง", "โครงสร้างแบบเส้น", "โครงสร้างแบบร่างแห", "โครงสร้างแบบกิ่งและแบบเส้น"],
+        answerIndex: 3
+      },
+      {
+        category: "พลาสติก",
+        q: "ข้อใดคือพลาสติกเทอร์มอเซต",
+        options: ["ท่อน้ำ", "ถุงน่อง", "เมลามีน", "ขวดน้ำพลาสติก"],
+        answerIndex: 2
+      },
+      {
+        category: "พอลิเมอร์และเส้นใย",
+        q: "เส้นใยในข้อใดได้จากใบไม้",
+        options: ["นุ่น", "ไหม", "ฝ้าย", "ป่าน"],
+        answerIndex: 3
+      },
+      {
+        category: "พอลิเมอร์และเส้นใย",
+        q: "เส้นใยชนิดใดมีความทนทานต่อเชื้อรา แบคทีเรีย สารเคมี และซักง่าย แห้งเร็ว",
+        options: ["ฝ้าย", "ไหม", "ลินิน", "ไนลอน"],
+        answerIndex: 3
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "ข้อใดกล่าวถึงวัสดุเซรามิกได้ถูกต้องที่สุด",
+        options: [
+          "ผลิตภัณฑ์ที่ทำด้วยดินที่ผ่านการเผาแล้ว",
+          "ผลิตภัณฑ์ที่ทำด้วยหินที่ผ่านการเคลือบแล้ว",
+          "ผลิตภัณฑ์ที่ทำด้วยดินที่ผ่านการทำลายแล้ว",
+          "ผลิตภัณฑ์ที่ทำด้วยดินที่ผ่านการล้างน้ำสะอาด"
+        ],
+        answerIndex: 0
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "ข้อใดไม่ใช่อุตสาหกรรมเซรามิก",
+        options: ["อุตสาหกรรมแก้ว", "อุตสาหกรรมซีเมนต์", "อุตสาหกรรมกล่องโฟม", "อุตสาหกรรมเครื่องสุขภัณฑ์"],
+        answerIndex: 2
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "วัตถุดิบใดที่ใช้ในการผลิตเซรามิก แล้วทำให้ส่วนผสมเกิดการหลอมเหลวที่อุณหภูมิต่ำ เกิดการเปลี่ยนแปลงเป็นเนื้อแก้วในผลิตภัณฑ์และทำให้เกิดความโปร่งใส",
+        options: ["ดินขาว", "แร่ควอตซ์", "แร่โดโลไมต์", "แร่เฟลด์สปาร์"],
+        answerIndex: 3
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "วัตถุดิบใดที่ใช้ในการผลิตเซรามิก ทำให้โครงสร้างของผลิตภัณฑ์เกิดความแข็งแรงไม่โค้งงอ",
+        options: ["ดินขาว", "แร่ควอตซ์", "แร่โดโลไมต์", "แร่เฟลด์สปาร์"],
+        answerIndex: 1
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "น้ำยาเคลือบเซรามิกเป็นสารประกอบของสารชนิดใด",
+        options: ["ซิลิเกต", "ซิลิคอน", "กำมะถัน", "แมงกานีส"],
+        answerIndex: 0
+      },
+      {
+        category: "ปูนซีเมนต์และวัสดุผสม",
+        q: "สารเติมแต่งชนิดใดที่เติมลงในปูนเม็ด เพื่อให้ปูนที่ผสมน้ำแล้วแข็งตัวช้าลง",
+        options: ["ยิปซัม", "หินปูน", "ควอตซ์", "โดโลไมต์"],
+        answerIndex: 0
+      },
+      {
+        category: "ปูนซีเมนต์และวัสดุผสม",
+        q: "วัสดุประเภทใดไม่นิยมใช้เป็นเมทริกซ์ในวัสดุผสม",
+        options: ["โลหะ", "อโลหะ", "เซรามิก", "พอลิเมอร์"],
+        answerIndex: 1
+      },
+      {
+        category: "ปูนซีเมนต์และวัสดุผสม",
+        q: "ข้อใดไม่ใช่วัสดุผสม",
+        options: ["ไม้", "ซีเมนต์", "กระดูก", "คอนกรีต"],
+        answerIndex: 1
+      },
+      {
+        category: "พอลิเมอร์และเส้นใย",
+        q: "เส้นใยชนิดหนึ่งมีข้อดี คือ ทนทานต่อเชื้อรา แบคทีเรีย และสารเคมี ซักง่าย แห้งเร็ว แต่มีข้อเสีย คือ ไม่ขับเหงื่อ และไม่ทนต่อความร้อน จากสมบัติข้างต้น เป็นสมบัติของเส้นใยในข้อใด",
+        options: ["ไหม", "ฝ้าย", "ลินิน", "ไนลอน"],
+        answerIndex: 3
+      },
+      {
+        category: "เซรามิกและแก้ว",
+        q: "ขวดรูปชมพู่ที่พบในห้องปฏิบัติการทำจากแก้วประเภทใด",
+        options: ["แก้วคริสตัล", "แก้วโอปอล", "แก้วโซดาไลม์", "แก้วโบโรซิลิเกต"],
+        answerIndex: 3
+      },
+      {
+        category: "ปูนซีเมนต์และวัสดุผสม",
+        q: "ปูนซีเมนต์เกิดจากการเผาส่วนผสมของสารในสัดส่วนที่เหมาะสม สารในข้อใดไม่ใช่ส่วนผสมในการผลิตปูนซีเมนต์",
+        options: ["แร่ใยหิน", "อะลูมินา", "ออกไซด์ของเหล็ก", "แคลเซียมคาร์บอเนต"],
+        answerIndex: 0
+      },
+      // --- ปฏิกิริยาเคมี (21-40) ---
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "เมื่อเกิดปฏิกิริยาเคมี สารจะมีการเปลี่ยนแปลงอย่างไร",
+        options: ["ไม่มีการเปลี่ยนแปลง", "มีรูปร่างต่างไปจากเดิม", "มีสมบัติต่างไปจากสารเดิม", "มีสถานะเปลี่ยนไปจากเดิม"],
+        answerIndex: 2
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "การกระทำในข้อใดไม่มีปฏิกิริยาเคมีเกิดขึ้น",
+        options: ["การแช่อาหารในตู้เย็น", "การระเหิดของลูกเหม็น", "การเคี้ยวอาหารให้ละเอียดก่อนกลืน", "การทานยาลดกรดในกระเพาะอาหาร"],
+        answerIndex: 1
+      },
+      {
+        category: "ปฏิกิริยาเคมีในชีวิตประจำวัน",
+        q: "ข้อใดเป็นผลิตภัณฑ์ที่เกิดจากปฏิกิริยาการสังเคราะห์ด้วยแสง",
+        options: ["แก๊ส O₂ และ H₂O", "แก๊ส CO₂ และ H₂O", "แก๊ส O₂ และ C₆H₁₂O₆", "แก๊ส CO₂ และ C₆H₁₂O₆"],
+        answerIndex: 2
+      },
+      {
+        category: "การเผาไหม้และพลังงาน",
+        q: "ข้อใดไม่ใช่ผลิตภัณฑ์ที่เกิดจากปฏิกิริยาการเผาไหม้แบบสมบูรณ์ของเชื้อเพลิง",
+        options: ["ไอน้ำ", "พลังงาน", "แก๊ส CO", "แก๊ส CO₂"],
+        answerIndex: 2
+      },
+      {
+        category: "การเผาไหม้และพลังงาน",
+        q: "ปฏิกิริยาในข้อใดเป็นปฏิกิริยาคายความร้อน",
+        options: [
+          "ปฏิกิริยาการเผาไหม้เชื้อเพลิง",
+          "ปฏิกิริยาการสังเคราะห์ด้วยแสงของพืช",
+          "ปฏิกิริยาการเผาผลาญอาหารในร่างกาย",
+          "ถูกทั้งข้อ ก. และ ค."
+        ],
+        answerIndex: 3
+      },
+      {
+        category: "การเผาไหม้และพลังงาน",
+        q: "ข้อใดไม่ใช่ปัจจัยที่ทำให้เกิดปฏิกิริยาการเผาไหม้",
+        options: ["เชื้อเพลิง", "ความร้อน", "แก๊สออกซิเจน", "แก๊สคาร์บอนไดออกไซด์"],
+        answerIndex: 3
+      },
+      {
+        category: "กรด-เบส และฝนกรด",
+        q: "ข้อใดคือผลของปฏิกิริยาระหว่างกรดกับสารประกอบคาร์บอเนต",
+        options: [
+          "ทำให้เกิดฝนกรด",
+          "ใช้ในการดับไฟป่า",
+          "ใช้ฟอกสีผมและฆ่าเชื้อโรค",
+          "ทำให้รูปปั้นที่ทำจากหินปูนเกิดการสึกกร่อน"
+        ],
+        answerIndex: 3
+      },
+      {
+        category: "กรด-เบส และฝนกรด",
+        q: "ปฏิกิริยาในข้อใดเป็นสาเหตุที่ทำให้เกิดฝนกรด",
+        options: [
+          "ปฏิกิริยาระหว่างอะลูมิเนียมกับกรดซัลฟิวริก",
+          "ปฏิกิริยาระหว่างแก๊สซัลเฟอร์ไดออกไซด์กับน้ำ",
+          "ปฏิกิริยาระหว่างสังกะสีกับแมกนีเซียมไฮดรอกไซด์",
+          "ปฏิกิริยาระหว่างกรดไฮโดรคลอริกกับโซเดียมไฮดรอกไซด์"
+        ],
+        answerIndex: 1
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "ข้อใดกล่าวถึงการเกิดปฏิกิริยาเคมีได้ถูกต้องที่สุด",
+        options: [
+          "กระบวนการที่สารเกิดการเปลี่ยนแปลงทางเคมี แล้วเกิดสารใหม่เพียงชนิดเดียว",
+          "กระบวนการที่สารเกิดการเปลี่ยนแปลงทางเคมี แล้วเกิดสารใหม่ที่มีสมบัติเหมือนสารเดิม",
+          "กระบวนการที่สารเกิดการเปลี่ยนแปลงทางเคมี แล้วเกิดสารใหม่ที่มีสมบัติแตกต่างจากสารเดิม",
+          "กระบวนการที่สารเกิดการเปลี่ยนแปลงทางเคมี แล้วเกิดสารใหม่ที่สามารถเปลี่ยนแปลงกลับมาเป็นสารเดิมได้ง่าย"
+        ],
+        answerIndex: 2
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "น้ำเมื่อได้รับความร้อนสูงจะกลายเป็นไอลอยไปในอากาศ เหตุการณ์นี้เป็นการเกิดปฏิกิริยาเคมีหรือไม่ อย่างไร",
+        options: [
+          "เกิดปฏิกิริยาเคมี เพราะการเปลี่ยนสถานะเป็นการเปลี่ยนแปลงทางเคมี",
+          "เกิดปฏิกิริยาเคมี เพราะมีสารใหม่เกิดขึ้นจึงเป็นการเปลี่ยนแปลงทางเคมี",
+          "ไม่เกิดปฏิกิริยาเคมี เพราะการเปลี่ยนสถานะเป็นการเปลี่ยนแปลงทางกายภาพ",
+          "ไม่เกิดปฏิกิริยาเคมี เพราะมีสารใหม่ที่มีสมบัติเหมือนเดิมเกิดขึ้นจึงเป็นการเปลี่ยนแปลงทางกายภาพ"
+        ],
+        answerIndex: 2
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "การเกิดปฏิกิริยาเคมีจะทำให้สารเกิดการเปลี่ยนแปลงตามข้อใด",
+        options: ["มีรูปร่างเปลี่ยนไปจากเดิม", "มีสถานะเปลี่ยนไปจากเดิม", "มีขนาดเปลี่ยนไปจากเดิม", "มีสมบัติแตกต่างไปจากสารเดิม"],
+        answerIndex: 3
+      },
+      {
+        category: "ปฏิกิริยาเคมีในชีวิตประจำวัน",
+        q: "ข้อใดแตกต่างจากข้ออื่น",
+        options: ["การทำนาเกลือ", "การใช้ผงฟูทำขนมปัง", "การจุดแก๊สบนเตาหุงต้ม", "การกินยาลดกรดเพื่อรักษาอาการปวดท้อง"],
+        answerIndex: 0
+      },
+      {
+        category: "ปฏิกิริยาเคมีในชีวิตประจำวัน",
+        q: "การกระทำในข้อใดเป็นการเกิดปฏิกิริยาเคมี",
+        options: ["การต้มน้ำ", "การจุดธูป", "การละลายของน้ำแข็ง", "การระเหิดของลูกเหม็น"],
+        answerIndex: 1
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "การเปลี่ยนแปลงในข้อใดไม่ใช่การเกิดปฏิกิริยาเคมี",
+        options: ["เกิดตะกอน", "เกิดฟองแก๊ส", "การเปลี่ยนสี", "สารละลายเป็นเนื้อเดียวกัน"],
+        answerIndex: 3
+      },
+      {
+        category: "ปฏิกิริยาเคมีในชีวิตประจำวัน",
+        q: "การเปลี่ยนแปลงใดเป็นการเกิดปฏิกิริยาเคมี",
+        options: ["เกลือละลายน้ำ", "การบูดเน่าของอาหาร", "การตกผลึกของน้ำปลา", "การละลายของไอศกรีม"],
+        answerIndex: 1
+      },
+      {
+        category: "ปฏิกิริยาเคมี",
+        q: "ปฏิกิริยาระหว่างแก๊สในข้อใด จะได้น้ำเป็นผลิตภัณฑ์",
+        options: [
+          "แก๊สออกซิเจนกับแก๊สไฮโดรเจน",
+          "แก๊สไนโตรเจนกับแก๊สไฮโดรเจน",
+          "แก๊สออกซิเจนและแก๊สไนโตรเจน",
+          "แก๊สไนโตรเจนและแก๊สคาร์บอนไดออกไซด์"
+        ],
+        answerIndex: 0
+      },
+      {
+        category: "การเผาไหม้และพลังงาน",
+        q: "ปฏิกิริยาเคมีในข้อใดเมื่อปฏิกิริยาสิ้นสุดลงแล้วสิ่งแวดล้อมจะมีอุณหภูมิสูงขึ้น",
+        options: ["ปฏิกิริยารีดักชัน", "ปฏิกิริยาออกซิเดชัน", "ปฏิกิริยาดูดความร้อน", "ปฏิกิริยาคายความร้อน"],
+        answerIndex: 3
+      },
+      {
+        category: "การเผาไหม้และพลังงาน",
+        q: "ข้อใดไม่ถูกต้องเกี่ยวกับปฏิกิริยาดูดความร้อน",
+        options: [
+          "สิ่งแวดล้อมมีอุณหภูมิลดลง",
+          "เมื่อเอามือสัมผัสภาชนะจะรู้สึกเย็น",
+          "เมื่อสิ้นสุดปฏิกิริยาสารตั้งต้นจะมีพลังงานสูงกว่าผลิตภัณฑ์",
+          "ปฏิกิริยาที่ระบบดูดพลังงานเข้าไปมากกว่าคายพลังงานออกมา"
+        ],
+        answerIndex: 2
+      },
+      {
+        category: "กรด-เบส และฝนกรด",
+        q: "ข้อใดไม่ใช่ผลิตภัณฑ์ที่เกิดจากการทำปฏิกิริยากันระหว่างกรดไฮโดรคลอริกกับหินปูน",
+        options: ["น้ำ", "แคลเซียมคลอไรด์", "แคลเซียมออกไซด์", "แก๊สคาร์บอนไดออกไซด์"],
+        answerIndex: 2
+      },
+      {
+        category: "กรด-เบส และฝนกรด",
+        q: "เมื่อเกิดปฏิกิริยาระหว่างกรดกับเบสจะเกิดสารในข้อใดเป็นผลิตภัณฑ์",
+        options: ["แก๊สกับน้ำ", "เกลือของโลหะกับน้ำ", "เกลือของโลหะกับแก๊ส", "สารประกอบคาร์บอเนตกับแก๊ส"],
+        answerIndex: 1
+      }
+    ];
+
+    /*************************************************************************
+     * 2. ตัวแปรสถานะของเกม (Game State)
+     *************************************************************************/
+    const THAI_LABELS = ["ก.", "ข.", "ค.", "ง."];
+    const BASE_POINTS = 10;
+
+    let shuffledQuestions = [];
+    let currentIndex = 0;
+    let baseScore = 0;
+    let bonusScore = 0;
+    let correctCount = 0;
+    let currentStreak = 0;
+    let maxStreak = 0;
+    let answered = false;
+    let reviewHistory = [];
+    let soundEnabled = true;
+    let cameraStream = null;
+
+    // DOM References
+    const startScreen = document.getElementById("startScreen");
+    const quizScreen = document.getElementById("quizScreen");
+    const summaryScreen = document.getElementById("summaryScreen");
+
+    const playerNameInput = document.getElementById("playerNameInput");
+    const startQuizBtn = document.getElementById("startQuizBtn");
+    const progressText = document.getElementById("progressText");
+    const progressBar = document.getElementById("progressBar");
+    const scoreText = document.getElementById("scoreText");
+    const streakText = document.getElementById("streakText");
+    const categoryBadge = document.getElementById("categoryBadge");
+    const bonusBadge = document.getElementById("bonusBadge");
+    const questionText = document.getElementById("questionText");
+    const choicesContainer = document.getElementById("choicesContainer");
+    const feedbackArea = document.getElementById("feedbackArea");
+    const feedbackText = document.getElementById("feedbackText");
+    const nextBtn = document.getElementById("nextBtn");
+    const bonusPopupLayer = document.getElementById("bonusPopupLayer");
+
+    const toggleCameraBtn = document.getElementById("toggleCameraBtn");
+    const camBtnText = document.getElementById("camBtnText");
+    const cameraFeed = document.getElementById("cameraFeed");
+    const arModeLabel = document.getElementById("arModeLabel");
+    const arStatusDot = document.getElementById("arStatusDot");
+
+    const toggleSoundBtn = document.getElementById("toggleSoundBtn");
+    const soundOnIcon = document.getElementById("soundOnIcon");
+    const soundOffIcon = document.getElementById("soundOffIcon");
+
+    const toggleReviewBtn = document.getElementById("toggleReviewBtn");
+    const reviewContainer = document.getElementById("reviewContainer");
+    const restartBtn = document.getElementById("restartBtn");
+    const toastBox = document.getElementById("toastBox");
+
+    /*************************************************************************
+     * 3. ฟังก์ชันช่วยจัดการเสียงเอฟเฟกต์ (Tone.js)
+     *************************************************************************/
+    let synth = null;
+    function ensureAudio() {
+      if (!soundEnabled) return false;
+      try {
+        if (!synth && window.Tone) {
+          synth = new Tone.PolySynth(Tone.Synth).toDestination();
+          synth.volume.value = -8;
+        }
+        if (window.Tone && Tone.context.state !== "running") {
+          Tone.start();
+        }
+        return !!synth;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function playCorrectSound(isBonus = false) {
+      if (!ensureAudio()) return;
+      const now = Tone.now();
+      synth.triggerAttackRelease("C5", "16n", now);
+      synth.triggerAttackRelease("E5", "16n", now + 0.08);
+      synth.triggerAttackRelease(isBonus ? "C6" : "G5", "8n", now + 0.16);
+    }
+
+    function playWrongSound() {
+      if (!ensureAudio()) return;
+      const now = Tone.now();
+      synth.triggerAttackRelease("Eb3", "16n", now);
+      synth.triggerAttackRelease("C3", "8n", now + 0.1);
+    }
+
+    function playFinishSound() {
+      if (!ensureAudio()) return;
+      const now = Tone.now();
+      ["C5", "E5", "G5", "C6"].forEach((note, idx) => {
+        synth.triggerAttackRelease(note, "8n", now + idx * 0.1);
+      });
+    }
+
+    /*************************************************************************
+     * 4. ฟังก์ชันแจ้งเตือนแบบ Toast (ไม่ใช้ alert)
+     *************************************************************************/
+    let toastTimer = null;
+    function showToast(msg) {
+      toastBox.textContent = msg;
+      toastBox.classList.remove("hidden");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastBox.classList.add("hidden");
+      }, 3000);
+    }
+
+    /*************************************************************************
+     * 5. ฟังก์ชันสลับลำดับ (Fisher-Yates Shuffle)
+     *************************************************************************/
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    /*************************************************************************
+     * 6. ฟังก์ชันเตรียมข้อสอบ: สลับข้อ และสลับตัวเลือกทุกครั้งที่เริ่มเกม
+     *************************************************************************/
+    function prepareShuffledQuiz() {
+      const randomizedQuestions = shuffleArray(QUESTION_BANK);
+      return randomizedQuestions.map((item) => {
+        // จับคู่ตัวเลือกกับสถานะถูก/ผิด ก่อนสลับ
+        const mappedOptions = item.options.map((text, idx) => ({
+          text,
+          isCorrect: idx === item.answerIndex
+        }));
+        const shuffledOptions = shuffleArray(mappedOptions);
+        return {
+          category: item.category,
+          q: item.q,
+          options: shuffledOptions
+        };
+      });
+    }
+
+    /*************************************************************************
+     * 7. ระบบกล้อง AR (เปิด/ปิด พร้อม fallback หากเครื่องไม่มีกล้อง)
+     *************************************************************************/
+    async function toggleARCamera() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach((track) => track.stop());
+        cameraStream = null;
+        cameraFeed.srcObject = null;
+        cameraFeed.classList.add("opacity-0");
+        camBtnText.textContent = "เปิดกล้อง AR";
+        arModeLabel.textContent = "โหมดจำลอง 3D HUD";
+        arStatusDot.className = "w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee] animate-pulse";
+        showToast("ปิดกล้อง AR แล้ว กลับสู่โหมดจำลอง 3D");
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast("อุปกรณ์นี้ไม่รองรับการเปิดกล้อง ระบบจะใช้โหมด AR จำลองแทน");
+        return;
+      }
+
+      try {
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+        cameraFeed.srcObject = cameraStream;
+        cameraFeed.classList.remove("opacity-0");
+        camBtnText.textContent = "ปิดกล้อง AR";
+        arModeLabel.textContent = "กำลังใช้งานกล้อง AR สด";
+        arStatusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399] animate-pulse";
+        showToast("เปิดกล้อง AR สำเร็จ!");
+      } catch (err) {
+        showToast("ไม่สามารถเข้าถึงกล้องได้ ระบบใช้โหมด AR จำลอง 3D แทน");
+      }
+    }
+
+    /*************************************************************************
+     * 8. แสดงข้อความโบนัสลอยขึ้น (Floating Bonus Popup)
+     *************************************************************************/
+    function spawnBonusPopup(text, colorClass = "text-amber-300") {
+      const el = document.createElement("div");
+      el.className = `absolute left-1/2 bonus-float font-bold text-xl sm:text-2xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] ${colorClass}`;
+      el.textContent = text;
+      bonusPopupLayer.appendChild(el);
+      setTimeout(() => el.remove(), 1150);
+    }
+
+    /*************************************************************************
+     * 9. เริ่มทำข้อสอบ และแสดงคำถามแต่ละข้อ
+     *************************************************************************/
+    function startQuiz() {
+      ensureAudio();
+      shuffledQuestions = prepareShuffledQuiz();
+      currentIndex = 0;
+      baseScore = 0;
+      bonusScore = 0;
+      correctCount = 0;
+      currentStreak = 0;
+      maxStreak = 0;
+      reviewHistory = [];
+      answered = false;
+
+      startScreen.classList.add("hidden");
+      summaryScreen.classList.add("hidden");
+      quizScreen.classList.remove("hidden");
+      reviewContainer.classList.add("hidden");
+
+      renderQuestion();
+    }
+
+    function renderQuestion() {
+      answered = false;
+      const item = shuffledQuestions[currentIndex];
+      const total = shuffledQuestions.length;
+
+      progressText.textContent = `${currentIndex + 1} / ${total}`;
+      progressBar.style.width = `${((currentIndex + 1) / total) * 100}%`;
+      scoreText.textContent = baseScore + bonusScore;
+      streakText.textContent = `🔥 x${currentStreak}`;
+
+      // แสดงป้ายโบนัสหากตอบถูกต่อเนื่องตั้งแต่ 2 ข้อขึ้นไป
+      if (currentStreak >= 2) {
+        const nextBonus = currentStreak >= 4 ? 10 : 5;
+        bonusBadge.textContent = `⚡ โบนัสรอบนี้ +${nextBonus} คะแนน!`;
+        bonusBadge.classList.remove("hidden");
+      } else {
+        bonusBadge.classList.add("hidden");
+      }
+
+      categoryBadge.textContent = item.category;
+      questionText.textContent = `${currentIndex + 1}. ${item.q}`;
+
+      choicesContainer.innerHTML = "";
+      feedbackArea.classList.add("hidden");
+
+      item.options.forEach((opt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice-btn w-full text-left p-4 rounded-2xl bg-slate-900/65 hover:bg-cyan-500/20 border border-slate-700/80 hover:border-cyan-400/60 text-slate-100 flex items-start gap-3 cursor-pointer";
+        btn.innerHTML = `
+          <span class="shrink-0 w-7 h-7 rounded-xl bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-bold text-sm flex items-center justify-center">
+            ${THAI_LABELS[idx]}
+          </span>
+          <span class="text-sm sm:text-base leading-snug pt-0.5">${opt.text}</span>
+        `;
+        btn.addEventListener("click", () => handleSelectAnswer(idx, btn));
+        choicesContainer.appendChild(btn);
+      });
+
+      nextBtn.textContent = currentIndex === total - 1 ? "ดูสรุปคะแนน →" : "ข้อถัดไป →";
+    }
+
+    /*************************************************************************
+     * 10. ตรวจสอบคำตอบ และคำนวณคะแนนโบนัส (Combo Streak Bonus)
+     *************************************************************************/
+    function handleSelectAnswer(selectedIdx, selectedBtn) {
+      if (answered) return;
+      answered = true;
+
+      const item = shuffledQuestions[currentIndex];
+      const buttons = choicesContainer.querySelectorAll("button");
+      const chosenOption = item.options[selectedIdx];
+      const correctIdx = item.options.findIndex((o) => o.isCorrect);
+
+      // ปิดการกดปุ่มซ้ำ
+      buttons.forEach((b) => {
+        b.disabled = true;
+        b.classList.remove("hover:bg-cyan-500/20", "hover:border-cyan-400/60", "cursor-pointer");
+      });
+
+      let earnedBonus = 0;
+
+      if (chosenOption.isCorrect) {
+        correctCount++;
+        currentStreak++;
+        if (currentStreak > maxStreak) maxStreak = currentStreak;
+
+        baseScore += BASE_POINTS;
+
+        // คำนวณโบนัสจากการตอบถูกต่อเนื่อง
+        if (currentStreak >= 5) {
+          earnedBonus = 10;
+        } else if (currentStreak >= 3) {
+          earnedBonus = 5;
+        }
+        bonusScore += earnedBonus;
+
+        selectedBtn.className = "choice-btn w-full text-left p-4 rounded-2xl bg-emerald-500/25 border border-emerald-400 text-emerald-100 flex items-start gap-3 shadow-[0_0_20px_rgba(16,185,129,0.25)]";
+        selectedBtn.querySelector("span").className = "shrink-0 w-7 h-7 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm flex items-center justify-center";
+
+        if (earnedBonus > 0) {
+          feedbackText.innerHTML = `<span class="text-emerald-300 font-bold">✅ ถูกต้อง!</span> <span class="text-amber-300 font-semibold">(+${BASE_POINTS} คะแนน และโบนัส +${earnedBonus} 🔥)</span>`;
+          spawnBonusPopup(`+${BASE_POINTS + earnedBonus} โบนัส! 🔥`, "text-amber-300");
+          playCorrectSound(true);
+        } else {
+          feedbackText.innerHTML = `<span class="text-emerald-300 font-bold">✅ ถูกต้อง!</span> <span class="text-cyan-200">(+${BASE_POINTS} คะแนน)</span>`;
+          spawnBonusPopup(`+${BASE_POINTS}`, "text-emerald-300");
+          playCorrectSound(false);
+        }
+      } else {
+        currentStreak = 0;
+
+        selectedBtn.className = "choice-btn w-full text-left p-4 rounded-2xl bg-rose-500/25 border border-rose-400 text-rose-100 flex items-start gap-3";
+        selectedBtn.querySelector("span").className = "shrink-0 w-7 h-7 rounded-xl bg-rose-500 text-white font-bold text-sm flex items-center justify-center";
+
+        // ไฮไลต์ข้อที่ถูก
+        const rightBtn = buttons[correctIdx];
+        if (rightBtn) {
+          rightBtn.className = "choice-btn w-full text-left p-4 rounded-2xl bg-emerald-500/20 border border-emerald-400/80 text-emerald-100 flex items-start gap-3";
+          rightBtn.querySelector("span").className = "shrink-0 w-7 h-7 rounded-xl bg-emerald-500/80 text-slate-950 font-bold text-sm flex items-center justify-center";
+        }
+
+        feedbackText.innerHTML = `<span class="text-rose-300 font-bold">❌ ยังไม่ถูกต้อง</span> <span class="text-slate-200">คำตอบที่ถูกคือ <b>${THAI_LABELS[correctIdx]} ${item.options[correctIdx].text}</b></span>`;
+        playWrongSound();
+      }
+
+      // เก็บประวัติสำหรับหน้าทบทวนเฉลย
+      reviewHistory.push({
+        q: item.q,
+        userAnswer: chosenOption.text,
+        correctAnswer: item.options[correctIdx].text,
+        isCorrect: chosenOption.isCorrect
+      });
+
+      scoreText.textContent = baseScore + bonusScore;
+      streakText.textContent = `🔥 x${currentStreak}`;
+      feedbackArea.classList.remove("hidden");
+    }
+
+    function nextQuestion() {
+      if (currentIndex < shuffledQuestions.length - 1) {
+        currentIndex++;
+        renderQuestion();
+      } else {
+        showSummary();
+      }
+    }
+
+    /*************************************************************************
+     * 11. หน้าสรุปผลคะแนนหลังสอบเสร็จ
+     *************************************************************************/
+    function showSummary() {
+      playFinishSound();
+      quizScreen.classList.add("hidden");
+      summaryScreen.classList.remove("hidden");
+
+      const total = shuffledQuestions.length;
+      const totalScore = baseScore + bonusScore;
+      const percent = Math.round((correctCount / total) * 100);
+      const name = playerNameInput.value.trim() || "นักเรียนนักวิทย์ AR";
+
+      document.getElementById("summaryPlayerName").textContent = `ผู้เข้าสอบ: ${name}`;
+      document.getElementById("sumCorrect").textContent = `${correctCount}/${total}`;
+      document.getElementById("sumBaseScore").textContent = baseScore;
+      document.getElementById("sumBonusScore").textContent = `+${bonusScore}`;
+      document.getElementById("sumTotalScore").textContent = totalScore;
+      document.getElementById("sumPercent").textContent = `${percent}%`;
+      document.getElementById("sumMaxStreak").textContent = `${maxStreak} ข้อ`;
+
+      let grade = "ต้องฝึกเพิ่มอีกนิด";
+      let emoji = "📘";
+      if (percent >= 90) { grade = "ยอดเยี่ยมระดับปรมาจารย์!"; emoji = "🏆"; }
+      else if (percent >= 80) { grade = "เก่งมาก! ระดับดีเยี่ยม"; emoji = "🌟"; }
+      else if (percent >= 65) { grade = "ผ่านเกณฑ์ดี"; emoji = "👍"; }
+      else if (percent >= 50) { grade = "พอใช้ สู้ต่อไป!"; emoji = "💪"; }
+
+      document.getElementById("sumGrade").textContent = grade;
+      document.getElementById("resultEmoji").textContent = emoji;
+
+      // สร้างรายการทบทวนเฉลย
+      reviewContainer.innerHTML = "";
+      reviewHistory.forEach((rec, i) => {
+        const div = document.createElement("div");
+        div.className = `rounded-2xl p-3 text-xs sm:text-sm border ${rec.isCorrect ? "bg-emerald-950/35 border-emerald-500/30" : "bg-rose-950/35 border-rose-500/30"}`;
+        div.innerHTML = `
+          <div class="font-semibold text-white mb-1">${i + 1}. ${rec.q}</div>
+          <div class="${rec.isCorrect ? "text-emerald-300" : "text-rose-300"}">
+            คำตอบของคุณ: ${rec.userAnswer} ${rec.isCorrect ? "✅" : "❌"}
+          </div>
+          ${!rec.isCorrect ? `<div class="text-emerald-300 mt-0.5">เฉลย: ${rec.correctAnswer}</div>` : ""}
+        `;
+        reviewContainer.appendChild(div);
+      });
+    }
+
+    /*************************************************************************
+     * 12. เอฟเฟกต์โมเลกุลลอยตัวในพื้นหลัง (Responsive Canvas)
+     *************************************************************************/
+    const fxCanvas = document.getElementById("fxCanvas");
+    const fxCtx = fxCanvas.getContext("2d");
+    let particles = [];
+
+    function resizeCanvas() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+    }
+
+    function initParticles() {
+      particles = [];
+      const count = Math.min(28, Math.floor(window.innerWidth / 45));
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: Math.random() * fxCanvas.width,
+          y: Math.random() * fxCanvas.height,
+          r: Math.random() * 2.5 + 1.2,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: (Math.random() - 0.5) * 0.45,
+          hue: Math.random() > 0.5 ? 190 : 270
+        });
+      }
+    }
+
+    function animateFX() {
+      fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+
+        if (p.x < 0 || p.x > fxCanvas.width) p.vx *= -1;
+        if (p.y < 0 || p.y > fxCanvas.height) p.vy *= -1;
+
+        fxCtx.beginPath();
+        fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        fxCtx.fillStyle = `hsla(${p.hue}, 85%, 65%, 0.5)`;
+        fxCtx.fill();
+
+        // เชื่อมเส้นพันธะเคมีระหว่างจุดที่อยู่ใกล้กัน
+        for (let j = i + 1; j < particles.length; j++) {
+          const p2 = particles[j];
+          const dx = p.x - p2.x;
+          const dy = p.y - p2.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 130) {
+            fxCtx.beginPath();
+            fxCtx.moveTo(p.x, p.y);
+            fxCtx.lineTo(p2.x, p2.y);
+            fxCtx.strokeStyle = `rgba(56, 189, 248, ${(1 - dist / 130) * 0.16})`;
+            fxCtx.lineWidth = 1;
+            fxCtx.stroke();
+          }
+        }
+      }
+
+      requestAnimationFrame(animateFX);
+    }
+
+    /*************************************************************************
+     * 13. Event Listeners & Init
+     *************************************************************************/
+    startQuizBtn.addEventListener("click", startQuiz);
+    nextBtn.addEventListener("click", nextQuestion);
+    restartBtn.addEventListener("click", startQuiz);
+    toggleCameraBtn.addEventListener("click", toggleARCamera);
+
+    toggleSoundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundOnIcon.classList.toggle("hidden", !soundEnabled);
+      soundOffIcon.classList.toggle("hidden", soundEnabled);
+      showToast(soundEnabled ? "เปิดเสียงเอฟเฟกต์แล้ว" : "ปิดเสียงเอฟเฟกต์แล้ว");
+    });
+
+    toggleReviewBtn.addEventListener("click", () => {
+      const isHidden = reviewContainer.classList.toggle("hidden");
+      toggleReviewBtn.textContent = isHidden ? "📋 ดูเฉลยทบทวน" : "🔼 ซ่อนเฉลยทบทวน";
+    });
+
+    window.addEventListener("resize", () => {
+      resizeCanvas();
+      initParticles();
+    });
+
+    window.addEventListener("load", () => {
+      resizeCanvas();
+      initParticles();
+      animateFX();
+    });
+  </script>
+</body>
+</html>
